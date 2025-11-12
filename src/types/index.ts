@@ -1,9 +1,32 @@
+// 活动类型
+export interface Activity {
+  id: string;
+  type: 'attraction' | 'restaurant' | 'transport' | 'accommodation' | 'other';
+  name: string;
+  description?: string;
+  address?: string;
+  coordinates?: [number, number]; // [longitude, latitude]
+  startTime?: Date;
+  endTime?: Date;
+  duration?: number; // 分钟
+  price?: number;
+  rating?: number;
+  imageUrl?: string;
+}
+
+// 每日行程类型
+export interface ItineraryDay {
+  day: number;
+  activities: Activity[];
+}
+
 // 用户类型
 export interface User {
   id: string;
   email: string;
   name?: string;
   createdAt: Date;
+  updatedAt?: Date;
 }
 
 // 旅行计划类型
@@ -21,28 +44,6 @@ export interface TravelPlan {
   itinerary: ItineraryDay[];
   createdAt: Date;
   updatedAt: Date;
-}
-
-// 每日行程类型
-export interface ItineraryDay {
-  day: number;
-  activities: Activity[];
-}
-
-// 活动类型
-export interface Activity {
-  id: string;
-  type: 'attraction' | 'restaurant' | 'transport' | 'accommodation' | 'other';
-  name: string;
-  description?: string;
-  address?: string;
-  coordinates?: [number, number]; // [longitude, latitude]
-  startTime?: Date;
-  endTime?: Date;
-  duration?: number; // 分钟
-  price?: number;
-  rating?: number;
-  imageUrl?: string;
 }
 
 // 费用记录类型
@@ -74,15 +75,7 @@ export interface ErrorResponse {
   message: string;
 }
 
-interface User {
-  id: string;
-  name?: string;
-  email: string;
-  createdAt?: Date;
-  updatedAt?: Date;
-}
-
-interface ApiKeys {
+// API密钥类型（扩展ApiConfig）
+export interface ApiKeys extends ApiConfig {
   aliyunBailianApiKey?: string;
-  mapApiKey?: string;
 }

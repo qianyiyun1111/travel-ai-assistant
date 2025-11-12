@@ -58,10 +58,10 @@ const shouldUseMockData = (): boolean => {
 
 // 提取旅行预算和天数信息接口
 export interface TravelBudgetAndDays {
-  budget: number;
-  days: number;
+  budget: number | null;
+  days: number | null;
   destination: string;
-  peopleCount?: number;
+  peopleCount?: number | null;
   preferences?: string[];
   hasBudget: boolean;
   hasDays: boolean;
@@ -216,7 +216,7 @@ export const extractBudgetAndDays = async (travelDescription: string): Promise<T
         return extractMockBudgetAndDays(travelDescription);
       }
       
-      throw new Error(`解析API响应失败: ${parseError.message}`);
+      throw new Error(`解析API响应失败: ${parseError instanceof Error ? parseError.message : String(parseError)}`);
     }
   } catch (error) {
       console.error('提取预算和天数信息失败:', error);
@@ -492,7 +492,7 @@ export const generateItinerary = async (params: GenerateItineraryParams): Promis
         return generateMockItinerary(mockParams);
       }
       
-      throw new Error(`解析API响应失败: ${parseError.message}`);
+      throw new Error(`解析API响应失败: ${parseError instanceof Error ? parseError.message : String(parseError)}`);
     }
   } catch (error) {
       console.error('生成行程失败:', error);
@@ -669,7 +669,7 @@ export const analyzeBudget = async (params: AnalyzeBudgetParams): Promise<Budget
       return budgetData as BudgetAnalysis;
     } catch (parseError) {
       console.error('解析API响应失败:', parseError, '响应内容:', responseText);
-      throw new Error(`解析API响应失败: ${parseError.message}\n响应内容: ${responseText.substring(0, 200)}...`);
+      throw new Error(`解析API响应失败: ${parseError instanceof Error ? parseError.message : String(parseError)}\n响应内容: ${responseText.substring(0, 200)}...`);
     }
   } catch (error) {
     console.error('预算分析失败:', error);
@@ -687,8 +687,20 @@ export const analyzeBudget = async (params: AnalyzeBudgetParams): Promise<Budget
   }
 };
 
+// 模拟行程参数接口
+interface MockItineraryParams {
+  destination: string;
+  startDate: string;
+  endDate: string;
+  days: number;
+  budget: number;
+  peopleCount: number;
+  preferences: string[];
+  language?: string;
+}
+
 // 生成模拟行程数据（当API不可用时使用）
-const generateMockItinerary = (params: GenerateItineraryParams): ItineraryDay[] => {
+const generateMockItinerary = (params: MockItineraryParams): ItineraryDay[] => {
   const itinerary: ItineraryDay[] = [];
   const startDate = new Date(params.startDate);
   
@@ -725,10 +737,12 @@ const generateMockItinerary = (params: GenerateItineraryParams): ItineraryDay[] 
       },
       {
         id: `activity-${day}-3`,
-        type: 'transport',
+        type: 'transport' as const,
         name: `市区交通`,
         description: `从餐厅到下午景点的交通安排。`,
         address: '',
+        startTime: new Date(currentDate.getTime() + 14 * 0 * 60 * 60 * 1000),
+        endTime: new Date(currentDate.getTime() + 14 * 30 * 60 * 60 * 1000),
         duration: 30,
         price: 50
       },

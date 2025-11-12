@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import './Settings.css'
@@ -7,26 +7,19 @@ interface ApiSettings {
   aliyunBailianApiKey?: string;
 }
 
-interface UserPreferences {
-  // 保持空接口，因为不再有用户可配置的偏好设置
-}
+
 
 const Settings = () => {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   
   const [apiSettings, setApiSettings] = useState<ApiSettings>({})
-  // 不再需要用户偏好设置状态，使用硬编码的默认值
-  const defaultPreferences = {
-    theme: 'light',
-    notifications: true,
-    autoSave: true
-  }
+  // 不再需要用户偏好设置状态
   
   const [showPassword, setShowPassword] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
-  const [message, setMessage] = useState({
-    type: 'success' | 'error' | 'info' | null,
+  const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info' | null; text: string }>({
+    type: null,
     text: ''
   })
 

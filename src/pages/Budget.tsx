@@ -1,18 +1,17 @@
-import React, { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { useParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTravelPlan } from '../contexts/TravelPlanContext'
-import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition'
 import { Expense } from '../types'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts'
-import { analyzeBudget, BudgetAnalysis } from '../services/aiService'
+import { analyzeBudget } from '../services/aiService'
 import './Budget.css'
 
 const Budget = () => {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
+  // 移除未使用的navigate
   const { user } = useAuth()
-  const { plans, expenses, addExpense, updateExpense, deleteExpense, getExpensesByPlanId } = useTravelPlan()
+  const { plans, expenses, addExpense, deleteExpense, getExpensesByPlanId } = useTravelPlan()
   
   const [selectedPlanId, setSelectedPlanId] = useState(id || '')
   const [planExpenses, setPlanExpenses] = useState<Expense[]>([])
@@ -22,17 +21,12 @@ const Budget = () => {
     amount: '',
     description: ''
   })
-  const [editingExpense, setEditingExpense] = useState<Expense | null>(null)
+  // 移除未使用的状态
+  // const [editingExpense] = useState<Expense | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
-  const [budgetAnalysis, setBudgetAnalysis] = useState<BudgetAnalysis | null>(null)
+  const [budgetAnalysis, setBudgetAnalysis] = useState<Record<string, any> | null>(null)
   const [analysisError, setAnalysisError] = useState<string>('')
-  
-  // 语音识别
-  const { transcript, listening, resetTranscript, startListening, stopListening } = useSpeechRecognition({
-    continuous: false,
-    language: 'zh-CN'
-  })
 
   // 预算类别选项
   const categories = ['餐饮', '交通', '住宿', '景点门票', '购物', '娱乐', '其他']
@@ -48,45 +42,7 @@ const Budget = () => {
     }
   }, [selectedPlanId, expenses, getExpensesByPlanId])
 
-  // 处理语音输入
-  useEffect(() => {
-    if (transcript) {
-      parseExpenseSpeech(transcript)
-    }
-  }, [transcript])
-
-  // 解析费用语音输入
-  const parseExpenseSpeech = (text: string) => {
-    const lowerText = text.toLowerCase()
-    
-    // 提取金额
-    const amountPattern = /(\d+(?:\.\d+)?)元/
-    const amountMatch = lowerText.match(amountPattern)
-    if (amountMatch) {
-      setNewExpense(prev => ({ ...prev, amount: amountMatch[1] }))
-    }
-    
-    // 提取类别
-    for (const category of categories) {
-      if (lowerText.includes(category.toLowerCase())) {
-        setNewExpense(prev => ({ ...prev, category }))
-        break
-      }
-    }
-    
-    // 提取描述（简单处理，取整句话）
-    setNewExpense(prev => ({ ...prev, description: text }))
-  }
-
-  // 处理语音按钮点击
-  const handleSpeechClick = () => {
-    if (listening) {
-      stopListening()
-    } else {
-      resetTranscript()
-      startListening()
-    }
-  }
+  // 移除了语音识别相关功能
 
   // 添加费用
   const handleAddExpense = async () => {
@@ -179,18 +135,20 @@ const Budget = () => {
     setAnalysisError('')
     
     try {
-      const analysis = await analyzeBudget({
-        destination: plan.destination,
-        days: plan.days,
-        budget: plan.budget,
+      const requestData = {
+        destination: plan.destination || '',
+        days: plan.itinerary?.length || 0,
+        budget: plan.budget || 0,
         peopleCount: plan.peopleCount || 1,
         expenses: planExpenses.map(expense => ({
-          category: expense.category,
-          amount: expense.amount,
-          description: expense.description,
-          date: new Date(expense.date).toISOString().split('T')[0]
+          category: expense.category || '',
+          amount: expense.amount || 0,
+          description: expense.description || '',
+          date: expense.date ? new Date(expense.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]
         }))
-      })
+      }
+      
+      const analysis = await analyzeBudget(requestData as any)
       
       setBudgetAnalysis(analysis)
     } catch (error) {
@@ -290,7 +248,7 @@ const Budget = () => {
                       fill="#8884d8"
                       dataKey="value"
                     >
-                      {categoryData.map((entry, index) => (
+                      {categoryData.map((_, index) => (
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                       ))}
                     </Pie>
@@ -336,24 +294,16 @@ const Budget = () => {
             <div className="form-row">
               <div className="form-group form-half">
                 <label htmlFor="amount">金额（元）*</label>
-                <div className="input-with-speech">
-                  <input
-                    type="number"
-                    id="amount"
-                    value={newExpense.amount}
-                    onChange={(e) => setNewExpense(prev => ({ ...prev, amount: e.target.value }))}
-                    placeholder="0.00"
-                    className="input"
-                    min="0"
-                    step="0.01"
-                  />
-                  <button
-                    onClick={handleSpeechClick}
-                    className={`speech-btn ${listening ? 'listening' : ''}`}
-                    title={listening ? '停止录音' : '语音输入'}>
-                    🎤
-                  </button>
-                </div>
+                <input
+                  type="number"
+                  id="amount"
+                  value={newExpense.amount}
+                  onChange={(e) => setNewExpense(prev => ({ ...prev, amount: e.target.value }))}
+                  placeholder="0.00"
+                  className="input"
+                  min="0"
+                  step="0.01"
+                />
               </div>
             </div>
 
@@ -367,7 +317,6 @@ const Budget = () => {
                 className="input"
                 rows={3}
               ></textarea>
-              {listening && <span className="listening-indicator">正在聆听...</span>}
             </div>
 
             <button
@@ -465,7 +414,7 @@ const Budget = () => {
                 <div className="warning-section">
                   <h3>⚠️ 注意事项</h3>
                   <ul className="warning-list">
-                    {budgetAnalysis.warningFlags.map((flag, index) => (
+                    {budgetAnalysis.warningFlags.map((flag: any, index: number) => (
                       <li key={index}>{flag}</li>
                     ))}
                   </ul>
@@ -475,7 +424,7 @@ const Budget = () => {
               <div className="recommendations-section">
                 <h3>💡 优化建议</h3>
                 <ul className="recommendations-list">
-                  {budgetAnalysis.recommendations.map((rec, index) => (
+                  {budgetAnalysis.recommendations.map((rec: any, index: number) => (
                     <li key={index}>{rec}</li>
                   ))}
                 </ul>
@@ -484,7 +433,7 @@ const Budget = () => {
               <div className="savings-section">
                 <h3>💰 省钱技巧</h3>
                 <ul className="savings-list">
-                  {budgetAnalysis.savingsTips.map((tip, index) => (
+                  {budgetAnalysis.savingsTips.map((tip: any, index: number) => (
                     <li key={index}>{tip}</li>
                   ))}
                 </ul>
@@ -494,7 +443,7 @@ const Budget = () => {
                 <div className="category-analysis">
                   <h3>类别支出分析</h3>
                   <div className="category-list">
-                    {budgetAnalysis.spendingByCategory.map((item, index) => (
+                    {budgetAnalysis.spendingByCategory.map((item: any, index: number) => (
                       <div key={index} className="category-item">
                         <span className="category-name">{item.category}</span>
                         <span className="category-amount">{formatCurrency(item.amount)}</span>
@@ -509,7 +458,7 @@ const Budget = () => {
                 <div className="daily-trend">
                   <h3>每日支出趋势</h3>
                   <div className="trend-list">
-                    {budgetAnalysis.dailySpendingTrend.map((day, index) => (
+                    {budgetAnalysis.dailySpendingTrend.map((day: any, index: number) => (
                       <div key={index} className="trend-item">
                         <span className="trend-date">{day.date}</span>
                         <span className="trend-amount">{formatCurrency(day.amount)}</span>

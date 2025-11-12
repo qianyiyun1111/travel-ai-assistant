@@ -110,24 +110,3 @@ npm run build
 1. 检查您的阿里云百炼API密钥是否正确
 2. 确保您的旅行需求描述清晰、完整
 3. 尝试重新生成行程
-
-## 许可证
-
-MIT
-
-## 贡献指南
-
-欢迎贡献代码！请遵循以下步骤：
-
-1. Fork 项目
-2. 创建您的功能分支 (`git checkout -b feature/amazing-feature`)
-3. 提交您的更改 (`git commit -m 'Add some amazing feature'`)
-4. 推送到分支 (`git push origin feature/amazing-feature`)
-5. 打开 Pull Request
-
-## 联系方式
-
-如有问题或建议，请通过以下方式联系我们：
-
-- 邮箱: support@travelassistant.com
-- GitHub: [your-username/travel-ai-assistant](https://github.com/your-username/travel-ai-assistant)

@@ -1,7 +1,8 @@
-import React, { useEffect } from 'react'
+
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTravelPlan } from '../contexts/TravelPlanContext'
+import { TravelPlan } from '../types'
 import './Home.css'
 
 const Home = () => {
@@ -37,13 +38,13 @@ const Home = () => {
   ]
 
   // 显示的计划列表
-  const displayPlans = user ? plans : mockPlans
+  const displayPlans: Array<TravelPlan | { id: string; title: string; destination: string; startDate: Date; endDate: Date; budget: number }> = user ? plans : mockPlans
 
-  const formatDate = (date: Date) => {
+  const formatDate = (date: Date | string) => {
     return new Date(date).toLocaleDateString('zh-CN')
   }
 
-  const calculateDays = (start: Date, end: Date) => {
+  const calculateDays = (start: Date | string, end: Date | string) => {
     const diffTime = Math.abs(new Date(end).getTime() - new Date(start).getTime())
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1
     return diffDays

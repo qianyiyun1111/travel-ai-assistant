@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTravelPlan } from '../contexts/TravelPlanContext'
-import { TravelPlan, Activity, ItineraryDay } from '../types'
+import { ItineraryDay } from '../types'
 import { generateItinerary, extractBudgetAndDays } from '../services/aiService'
-// import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition'
 import './Plan.css'
 
 const Plan = () => {
@@ -30,13 +29,14 @@ const Plan = () => {
   // 行程生成状态
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatedItinerary, setGeneratedItinerary] = useState<ItineraryDay[]>([])
-  const [isParsing, setIsParsing] = useState(false)
+  // 移除未使用的状态
+  // const [isParsing, setIsParsing] = useState(false)
   
   // 原生Web Speech API状态
   const [transcript, setTranscript] = useState('')
   const [listening, setListening] = useState(false)
   const [speechError, setSpeechError] = useState('')
-  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null)
+  const [recognition, setRecognition] = useState<any | null>(null)
   
   // 检查浏览器支持和麦克风权限
   useEffect(() => {
@@ -73,6 +73,8 @@ const Plan = () => {
   }, [id, plans, setCurrentPlan])
 
   // 解析自然语言文本
+  // 移除未使用的函数
+  /*
   const parseNaturalLanguage = (text: string) => {
     // 增强的语义解析逻辑
     const lowerText = text.toLowerCase()
@@ -160,7 +162,7 @@ const Plan = () => {
     }
     
     // 提取偏好
-    const preferences = []
+    const preferences: string[] = []
     const preferenceKeywords = [
       { keywords: ['美食', '吃', '餐厅', '小吃', '特色菜'], label: '美食' },
       { keywords: ['购物', '买', '商场', '免税店', '特产'], label: '购物' },
@@ -185,18 +187,19 @@ const Plan = () => {
     
     setExtractedInfo(newExtractedInfo)
   }
+  */
 
   // 初始化语音识别
   useEffect(() => {
     // 检查浏览器是否支持Web Speech API
-    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    if (!('webkitSpeechRecognition' in window)) {
       setSpeechError('您的浏览器不支持Web Speech API，请使用Chrome浏览器')
       return
     }
     
     // 创建语音识别实例
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    const newRecognition = new SpeechRecognition()
+    const SpeechRecognition = (window as any).webkitSpeechRecognition
+    const newRecognition = new SpeechRecognition() as any
     
     // 配置识别器
     newRecognition.continuous = false
@@ -204,7 +207,7 @@ const Plan = () => {
     newRecognition.lang = 'zh-CN'
     
     // 设置事件监听器
-    newRecognition.onresult = (event) => {
+    newRecognition.onresult = (event: SpeechRecognitionEvent) => {
       console.log('识别结果事件:', event)
       let finalTranscript = ''
       let interimTranscript = ''
@@ -228,7 +231,7 @@ const Plan = () => {
       }
     }
     
-    newRecognition.onerror = (event) => {
+    newRecognition.onerror = (event: SpeechRecognitionErrorEvent) => {
       console.error('语音识别错误:', event)
       setListening(false)
       
@@ -248,6 +251,9 @@ const Plan = () => {
         case 'language-not-supported':
           setSpeechError('不支持的语言，请尝试使用英语')
           break
+        case 'aborted':
+          setSpeechError('语音识别已中断，可能是由于麦克风权限问题或页面操作导致')
+          break
         default:
           setSpeechError(`语音识别错误: ${event.error}`)
       }
@@ -262,10 +268,6 @@ const Plan = () => {
     newRecognition.onend = () => {
       console.log('语音识别已结束')
       setListening(false)
-      if (transcript) {
-        setTravelDescription(transcript)
-        setSpeechError('语音识别完成，结果已填充到输入框')
-      }
     }
     
     newRecognition.onsoundstart = () => {
@@ -322,7 +324,7 @@ const Plan = () => {
               setSpeechError('启动语音识别失败，请重试')
             }
           })
-          .catch(error => {
+          .catch((error: Error) => {
             console.error('获取麦克风权限失败:', error)
             // 根据错误类型显示不同的提示
             if (error.name === 'NotAllowedError') {
@@ -346,10 +348,12 @@ const Plan = () => {
     }
   }
   
-  // 重置转录文本
+  // 注释掉未使用的函数
+  /*
   const resetTranscript = () => {
     setTranscript('')
   }
+  */
 
   // 生成行程
   const handleGeneratePlan = async () => {
@@ -427,7 +431,15 @@ const Plan = () => {
         language: 'zh-CN'
       })
       
-      setGeneratedItinerary(aiGeneratedItinerary)
+      // 确保行程中的活动类型符合联合类型定义
+        const typedItinerary = aiGeneratedItinerary.map(day => ({
+          ...day,
+          activities: day.activities.map(activity => ({
+            ...activity,
+            type: (activity.type || 'other') as 'attraction' | 'restaurant' | 'transport' | 'accommodation' | 'other'
+          }))
+        }));
+        setGeneratedItinerary(typedItinerary)
       alert('行程生成成功！已从您的需求中提取预算和天数信息用于后续费用管理。')
     } catch (error) {
       console.error('生成行程失败:', error)
@@ -506,7 +518,7 @@ const Plan = () => {
                 onClick={handleSpeechClick}
                 className={`speech-button ${listening ? 'listening' : ''}`}
                 title={listening ? '点击停止录音' : '点击开始录音'}
-                disabled={!(('webkitSpeechRecognition' in window) || ('SpeechRecognition' in window))}
+                disabled={!('webkitSpeechRecognition' in window)}
               >
                 {listening ? '🛑 停止录音' : '🎤 开始录音'}
               </button>
@@ -531,7 +543,7 @@ const Plan = () => {
               )}
               
               {/* 浏览器支持提示 */}
-              {!(('webkitSpeechRecognition' in window) || ('SpeechRecognition' in window)) && (
+              {!('webkitSpeechRecognition' in window) && (
                 <div className="speech-info">
                   💡 提示：您的浏览器不支持语音识别功能，请直接在文本框中输入您的旅行需求。
                 </div>
@@ -584,10 +596,10 @@ const Plan = () => {
                   <div key={activity.id} className={`activity ${activity.type}`}>
                     <div className="activity-header">
                       <span className="activity-type-badge">
-                        {activity.type === 'attraction' ? '景点' :
-                         activity.type === 'restaurant' ? '餐厅' :
-                         activity.type === 'transport' ? '交通' :
-                         activity.type === 'accommodation' ? '住宿' : '其他'}
+                        {(activity.type as 'attraction' | 'restaurant' | 'transport' | 'accommodation' | 'other') === 'attraction' ? '景点' :
+                         (activity.type as 'attraction' | 'restaurant' | 'transport' | 'accommodation' | 'other') === 'restaurant' ? '餐厅' :
+                         (activity.type as 'attraction' | 'restaurant' | 'transport' | 'accommodation' | 'other') === 'transport' ? '交通' :
+                         (activity.type as 'attraction' | 'restaurant' | 'transport' | 'accommodation' | 'other') === 'accommodation' ? '住宿' : '其他'}
                       </span>
                       <h4 className="activity-name">{activity.name}</h4>
                     </div>
