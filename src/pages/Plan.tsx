@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTravelPlan } from '../contexts/TravelPlanContext'
-import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition'
 import { TravelPlan, Activity, ItineraryDay } from '../types'
-import { generateItinerary } from '../services/aiService'
+import { generateItinerary, extractBudgetAndDays } from '../services/aiService'
+// import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition'
 import './Plan.css'
 
 const Plan = () => {
@@ -13,9 +13,12 @@ const Plan = () => {
   const { user } = useAuth()
   const { plans, currentPlan, setCurrentPlan, createPlan, updatePlan } = useTravelPlan()
   
-  // 表单状态
-  const [formData, setFormData] = useState({
-    title: '',
+  // 表单状态 - 合并为自由文本输入
+  const [travelDescription, setTravelDescription] = useState('')
+  const [title, setTitle] = useState('')
+  
+  // 提取的结构化信息
+  const [extractedInfo, setExtractedInfo] = useState({
     destination: '',
     startDate: '',
     endDate: '',
@@ -27,18 +30,32 @@ const Plan = () => {
   // 行程生成状态
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatedItinerary, setGeneratedItinerary] = useState<ItineraryDay[]>([])
+  const [isParsing, setIsParsing] = useState(false)
   
-  // 语音识别配置
-  const { transcript, listening, resetTranscript, startListening, stopListening } = useSpeechRecognition({
-    continuous: false,
-    language: 'zh-CN'
-  })
-
-  // 检查浏览器支持
+  // 原生Web Speech API状态
+  const [transcript, setTranscript] = useState('')
+  const [listening, setListening] = useState(false)
+  const [speechError, setSpeechError] = useState('')
+  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null)
+  
+  // 检查浏览器支持和麦克风权限
   useEffect(() => {
-    if (!SpeechRecognition.browserSupportsSpeechRecognition()) {
-      console.warn('当前浏览器不支持语音识别功能')
+    // 检查浏览器是否支持语音识别
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+      setSpeechError('您的浏览器不支持语音识别功能')
     }
+    
+    // 检查是否已获得麦克风权限
+    navigator.mediaDevices.enumerateDevices().then(devices => {
+      const microphones = devices.filter(device => device.kind === 'audioinput')
+      if (microphones.length === 0) {
+        console.warn('未找到可用的麦克风设备')
+        setSpeechError('未找到可用的麦克风设备')
+      }
+    }).catch(err => {
+      console.error('检查麦克风权限失败:', err)
+      setSpeechError('无法检查麦克风权限，请确保您的浏览器有权限访问麦克风')
+    })
   }, [])
 
   // 如果有ID，加载现有计划
@@ -47,109 +64,291 @@ const Plan = () => {
       const plan = plans.find(p => p.id === id)
       if (plan) {
         setCurrentPlan(plan)
-        setFormData({
-          title: plan.title,
-          destination: plan.destination,
-          startDate: plan.startDate.toISOString().split('T')[0],
-          endDate: plan.endDate.toISOString().split('T')[0],
-          budget: plan.budget.toString(),
-          peopleCount: plan.peopleCount.toString(),
-          preferences: plan.preferences.join(', ')
-        })
+        setTitle(plan.title)
+        // 生成描述文本
+        setTravelDescription(`${plan.destination}旅行，${plan.startDate.toLocaleDateString('zh-CN')}到${plan.endDate.toLocaleDateString('zh-CN')}，${plan.peopleCount}人，预算${plan.budget}元，${plan.preferences.join('、')}`)
         setGeneratedItinerary(plan.itinerary)
       }
     }
   }, [id, plans, setCurrentPlan])
 
-  // 处理语音识别结果
-  useEffect(() => {
-    if (transcript) {
-      parseSpeechInput(transcript)
-    }
-  }, [transcript])
-
-  // 解析语音输入
-  const parseSpeechInput = (text: string) => {
-    // 简单的语义解析逻辑
+  // 解析自然语言文本
+  const parseNaturalLanguage = (text: string) => {
+    // 增强的语义解析逻辑
     const lowerText = text.toLowerCase()
+    const newExtractedInfo = { ...extractedInfo }
     
     // 提取目的地
-    const destPattern = /去([^，。,\s]+)/
-    const destMatch = lowerText.match(destPattern)
-    if (destMatch) {
-      setFormData(prev => ({ ...prev, destination: destMatch[1] }))
+    const destPatterns = [
+      /去([^，。,\s]+)/,
+      /到([^，。,\s]+)/,
+      /去(?:哪里)?(?:旅行|旅游|游玩|玩|度假)[^，。,\s]*([^，。,\s]+)/,
+      /(?:旅行|旅游|游玩|玩|度假)到?([^，。,\s]+)/
+    ]
+    
+    for (const pattern of destPatterns) {
+      const match = lowerText.match(pattern)
+      if (match && match[1]) {
+        newExtractedInfo.destination = match[1]
+        break
+      }
     }
     
-    // 提取天数
+    // 提取天数或日期范围
     const daysPattern = /(\d+)天/
     const daysMatch = lowerText.match(daysPattern)
+    
+    const dateRangePattern = /(\d{4})年(\d{1,2})月(\d{1,2})日?\s*到?\s*(\d{4})年(\d{1,2})月(\d{1,2})日?/
+    const dateRangeMatch = lowerText.match(dateRangePattern)
+    
     if (daysMatch) {
       const days = parseInt(daysMatch[1])
       const startDate = new Date()
       const endDate = new Date()
       endDate.setDate(startDate.getDate() + days - 1)
-      setFormData(prev => ({
-        ...prev,
-        startDate: startDate.toISOString().split('T')[0],
-        endDate: endDate.toISOString().split('T')[0]
-      }))
+      newExtractedInfo.startDate = startDate.toISOString().split('T')[0]
+      newExtractedInfo.endDate = endDate.toISOString().split('T')[0]
+    } else if (dateRangeMatch) {
+      const [, y1, m1, d1, y2, m2, d2] = dateRangeMatch
+      newExtractedInfo.startDate = `${y1}-${String(m1).padStart(2, '0')}-${String(d1).padStart(2, '0')}`
+      newExtractedInfo.endDate = `${y2}-${String(m2).padStart(2, '0')}-${String(d2).padStart(2, '0')}`
     }
     
     // 提取预算
-    const budgetPattern = /预算(\d+)[万千]?/  
-    const budgetMatch = lowerText.match(budgetPattern)
-    if (budgetMatch) {
-      let budget = parseInt(budgetMatch[1])
-      if (lowerText.includes('万')) {
-        budget *= 10000
-      } else if (lowerText.includes('千')) {
-        budget *= 1000
+    const budgetPatterns = [
+      /预算(\d+)[万千]?/,
+      /大约(\d+)[万千]?/,
+      /(\d+)[万千]?块/,
+      /(\d+)[万千]?元/
+    ]
+    
+    for (const pattern of budgetPatterns) {
+      const match = lowerText.match(pattern)
+      if (match && match[1]) {
+        let budget = parseInt(match[1])
+        if (lowerText.includes('万')) {
+          budget *= 10000
+        } else if (lowerText.includes('千')) {
+          budget *= 1000
+        }
+        newExtractedInfo.budget = budget.toString()
+        break
       }
-      setFormData(prev => ({ ...prev, budget: budget.toString() }))
     }
     
     // 提取人数
-    const peoplePattern = /(\d+)人|干(\d+)人/  
-    const peopleMatch = lowerText.match(peoplePattern)
-    if (peopleMatch) {
-      const people = peopleMatch[1] || peopleMatch[2]
-      setFormData(prev => ({ ...prev, peopleCount: people }))
+    const peoplePatterns = [
+      /(\d+)人/,
+      /共(\d+)人/,
+      /(\d+)个人/,
+      /(\d+)位/,
+      /(\d+)个大人/,
+      /(\d+)个孩子/,
+      /(\d+)大(\d+)小/
+    ]
+    
+    for (const pattern of peoplePatterns) {
+      const match = lowerText.match(pattern)
+      if (match) {
+        if (match[2]) { // 处理 "几大几小" 格式
+          newExtractedInfo.peopleCount = (parseInt(match[1]) + parseInt(match[2])).toString()
+        } else {
+          newExtractedInfo.peopleCount = match[1]
+        }
+        break
+      }
     }
     
     // 提取偏好
-    let preferences = []
-    if (lowerText.includes('美食') || lowerText.includes('吃')) {
-      preferences.push('美食')
-    }
-    if (lowerText.includes('购物') || lowerText.includes('买')) {
-      preferences.push('购物')
-    }
-    if (lowerText.includes('景点') || lowerText.includes('风景') || lowerText.includes('观光')) {
-      preferences.push('景点观光')
-    }
-    if (lowerText.includes('文化') || lowerText.includes('历史')) {
-      preferences.push('文化历史')
-    }
-    if (lowerText.includes('孩子') || lowerText.includes('家庭') || lowerText.includes('亲子')) {
-      preferences.push('亲子')
-    }
-    if (lowerText.includes('动漫') || lowerText.includes('二次元')) {
-      preferences.push('动漫')
-    }
+    const preferences = []
+    const preferenceKeywords = [
+      { keywords: ['美食', '吃', '餐厅', '小吃', '特色菜'], label: '美食' },
+      { keywords: ['购物', '买', '商场', '免税店', '特产'], label: '购物' },
+      { keywords: ['景点', '风景', '观光', '游览', '游玩'], label: '景点观光' },
+      { keywords: ['文化', '历史', '博物馆', '古迹', '遗址'], label: '文化历史' },
+      { keywords: ['孩子', '家庭', '亲子', '儿童'], label: '亲子' },
+      { keywords: ['动漫', '二次元', '游戏'], label: '动漫' },
+      { keywords: ['自然', '公园', '山水', '户外', '徒步'], label: '自然风光' },
+      { keywords: ['休闲', '度假', '放松'], label: '休闲度假' },
+      { keywords: ['刺激', '冒险', '极限'], label: '刺激冒险' }
+    ]
+    
+    preferenceKeywords.forEach(item => {
+      if (item.keywords.some(keyword => lowerText.includes(keyword))) {
+        preferences.push(item.label)
+      }
+    })
     
     if (preferences.length > 0) {
-      setFormData(prev => ({ ...prev, preferences: preferences.join(', ') }))
+      newExtractedInfo.preferences = preferences.join(', ')
     }
+    
+    setExtractedInfo(newExtractedInfo)
   }
 
-  // 处理语音按钮点击
-  const handleSpeechClick = () => {
-    if (listening) {
-      stopListening()
-    } else {
-      resetTranscript()
-      startListening()
+  // 初始化语音识别
+  useEffect(() => {
+    // 检查浏览器是否支持Web Speech API
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+      setSpeechError('您的浏览器不支持Web Speech API，请使用Chrome浏览器')
+      return
     }
+    
+    // 创建语音识别实例
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    const newRecognition = new SpeechRecognition()
+    
+    // 配置识别器
+    newRecognition.continuous = false
+    newRecognition.interimResults = true
+    newRecognition.lang = 'zh-CN'
+    
+    // 设置事件监听器
+    newRecognition.onresult = (event) => {
+      console.log('识别结果事件:', event)
+      let finalTranscript = ''
+      let interimTranscript = ''
+      
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript
+        if (event.results[i].isFinal) {
+          finalTranscript += transcript
+        } else {
+          interimTranscript += transcript
+        }
+      }
+      
+      // 更新临时结果和最终结果
+      const currentTranscript = finalTranscript || interimTranscript
+      setTranscript(currentTranscript)
+      
+      if (finalTranscript) {
+        console.log('最终识别结果:', finalTranscript)
+        setTravelDescription(finalTranscript)
+      }
+    }
+    
+    newRecognition.onerror = (event) => {
+      console.error('语音识别错误:', event)
+      setListening(false)
+      
+      switch (event.error) {
+        case 'network':
+          setSpeechError('网络错误，请检查您的网络连接')
+          break
+        case 'not-allowed':
+          setSpeechError('麦克风权限被拒绝，请在浏览器设置中允许访问')
+          break
+        case 'no-speech':
+          setSpeechError('未检测到语音，请对着麦克风说话')
+          break
+        case 'audio-capture':
+          setSpeechError('未找到可用的麦克风设备')
+          break
+        case 'language-not-supported':
+          setSpeechError('不支持的语言，请尝试使用英语')
+          break
+        default:
+          setSpeechError(`语音识别错误: ${event.error}`)
+      }
+    }
+    
+    newRecognition.onstart = () => {
+      console.log('语音识别已开始')
+      setListening(true)
+      setSpeechError('')
+    }
+    
+    newRecognition.onend = () => {
+      console.log('语音识别已结束')
+      setListening(false)
+      if (transcript) {
+        setTravelDescription(transcript)
+        setSpeechError('语音识别完成，结果已填充到输入框')
+      }
+    }
+    
+    newRecognition.onsoundstart = () => {
+      console.log('检测到声音')
+    }
+    
+    newRecognition.onsoundend = () => {
+      console.log('声音结束')
+    }
+    
+    // 保存识别器实例
+    setRecognition(newRecognition)
+    
+    // 清理函数
+    return () => {
+      if (newRecognition) {
+        newRecognition.abort()
+      }
+    }
+  }, [transcript])
+
+  // 处理Web Speech API语音识别
+  const handleSpeechClick = () => {
+    if (!recognition) {
+      setSpeechError('语音识别初始化失败')
+      return
+    }
+    
+    if (listening) {
+      // 停止录音
+      recognition.stop()
+      setListening(false)
+      // 当用户手动停止时，也填充结果
+      if (transcript) {
+        setTravelDescription(transcript)
+        setSpeechError('语音识别已停止，结果已填充到输入框')
+      }
+    } else {
+      // 重置之前的识别结果
+      setTranscript('')
+      setSpeechError('')
+      
+      // 先请求麦克风权限
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        navigator.mediaDevices.getUserMedia({ audio: true })
+          .then(() => {
+            console.log('成功获取麦克风权限')
+            
+            // 尝试启动语音识别
+            try {
+              recognition.start()
+            } catch (error) {
+              console.error('启动语音识别失败:', error)
+              setSpeechError('启动语音识别失败，请重试')
+            }
+          })
+          .catch(error => {
+            console.error('获取麦克风权限失败:', error)
+            // 根据错误类型显示不同的提示
+            if (error.name === 'NotAllowedError') {
+              setSpeechError('用户拒绝了麦克风权限，请在浏览器设置中允许访问麦克风')
+            } else if (error.name === 'NotFoundError') {
+              setSpeechError('未找到可用的麦克风设备')
+            } else {
+              setSpeechError('无法获取麦克风权限，请检查浏览器设置或系统权限')
+            }
+          })
+      } else {
+        // 浏览器不支持getUserMedia API，但仍尝试启动语音识别
+        console.warn('浏览器不支持getUserMedia API，尝试直接启动语音识别')
+        try {
+          recognition.start()
+        } catch (error) {
+          console.error('启动语音识别失败:', error)
+          setSpeechError('您的浏览器不支持必要的语音API，请使用最新版Chrome浏览器')
+        }
+      }
+    }
+  }
+  
+  // 重置转录文本
+  const resetTranscript = () => {
+    setTranscript('')
   }
 
   // 生成行程
@@ -161,31 +360,75 @@ const Plan = () => {
     }
 
     // 表单验证
-    if (!formData.destination || !formData.startDate || !formData.endDate) {
-      alert('请填写必要信息：目的地、开始日期和结束日期')
+    if (!travelDescription) {
+      alert('请提供旅行需求描述')
       return
     }
 
     setIsGenerating(true)
     
     try {
-      const startDate = new Date(formData.startDate)
-      const endDate = new Date(formData.endDate)
-      const dayCount = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1
+      // 第一步：从旅行需求中提取预算和天数信息
+      console.log('开始提取旅行预算和天数信息');
+      const budgetAndDaysInfo = await extractBudgetAndDays(travelDescription);
+      console.log('提取到的信息:', budgetAndDaysInfo);
       
-      // 调用AI服务生成行程
+      // 更新提取的结构化信息
+      const newExtractedInfo = { ...extractedInfo };
+      
+      // 更新目的地
+      if (budgetAndDaysInfo.destination) {
+        newExtractedInfo.destination = budgetAndDaysInfo.destination;
+      }
+      
+      // 更新预算
+      if (budgetAndDaysInfo.hasBudget && budgetAndDaysInfo.budget) {
+        newExtractedInfo.budget = budgetAndDaysInfo.budget.toString();
+      }
+      
+      // 更新人数
+      if (budgetAndDaysInfo.peopleCount) {
+        newExtractedInfo.peopleCount = budgetAndDaysInfo.peopleCount.toString();
+      }
+      
+      // 更新偏好
+      if (budgetAndDaysInfo.preferences && budgetAndDaysInfo.preferences.length > 0) {
+        newExtractedInfo.preferences = budgetAndDaysInfo.preferences.join(', ');
+      }
+      
+      // 根据天数计算日期范围（如果没有明确的日期信息）
+      if (budgetAndDaysInfo.hasDays && budgetAndDaysInfo.days) {
+        const startDate = new Date();
+        const endDate = new Date();
+        endDate.setDate(startDate.getDate() + budgetAndDaysInfo.days - 1);
+        newExtractedInfo.startDate = startDate.toISOString().split('T')[0];
+        newExtractedInfo.endDate = endDate.toISOString().split('T')[0];
+      }
+      
+      // 如果没有日期范围，使用默认值
+      if (!newExtractedInfo.startDate || !newExtractedInfo.endDate) {
+        const startDate = new Date();
+        const endDate = new Date();
+        endDate.setDate(startDate.getDate() + 6); // 默认7天行程
+        newExtractedInfo.startDate = startDate.toISOString().split('T')[0];
+        newExtractedInfo.endDate = endDate.toISOString().split('T')[0];
+      }
+      
+      setExtractedInfo(newExtractedInfo);
+      
+      // 保存提取的预算和天数信息到localStorage，供后续费用管理使用
+      localStorage.setItem('lastExtractedTravelInfo', JSON.stringify(budgetAndDaysInfo));
+      
+      console.log('预算和天数信息已保存，开始生成行程');
+      
+      // 第二步：使用提取的信息和原始描述生成行程
       const aiGeneratedItinerary = await generateItinerary({
-        destination: formData.destination,
-        startDate: formData.startDate,
-        endDate: formData.endDate,
-        days: dayCount,
-        budget: parseFloat(formData.budget) || 0,
-        peopleCount: parseInt(formData.peopleCount) || 1,
-        preferences: formData.preferences.split(',').map(p => p.trim()).filter(Boolean)
+        travelDescription: travelDescription,
+        language: 'zh-CN'
       })
       
       setGeneratedItinerary(aiGeneratedItinerary)
-      alert('行程生成成功！')
+      alert('行程生成成功！已从您的需求中提取预算和天数信息用于后续费用管理。')
     } catch (error) {
       console.error('生成行程失败:', error)
       alert('生成行程失败，请确保已配置有效的API密钥')
@@ -203,13 +446,13 @@ const Plan = () => {
     }
 
     const planData = {
-      title: formData.title || `${formData.destination}旅行`,
-      destination: formData.destination,
-      startDate: new Date(formData.startDate),
-      endDate: new Date(formData.endDate),
-      budget: parseFloat(formData.budget) || 0,
-      peopleCount: parseInt(formData.peopleCount) || 1,
-      preferences: formData.preferences.split(',').map(p => p.trim()).filter(Boolean),
+      title: title || `${extractedInfo.destination}旅行`,
+      destination: extractedInfo.destination,
+      startDate: new Date(extractedInfo.startDate),
+      endDate: new Date(extractedInfo.endDate),
+      budget: parseFloat(extractedInfo.budget) || 0,
+      peopleCount: parseInt(extractedInfo.peopleCount) || 1,
+      preferences: extractedInfo.preferences.split(',').map(p => p.trim()).filter(Boolean),
       itinerary: generatedItinerary
     }
 
@@ -228,124 +471,86 @@ const Plan = () => {
     }
   }
 
-  // 处理表单输入变化
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const { name, value } = e.target
-    setFormData(prev => ({ ...prev, [name]: value }))
-  }
-
   return (
     <div className="plan-page">
       <h1 className="page-title">{id ? '编辑行程' : '创建新行程'}</h1>
       
       <div className="plan-form-section">
         <div className="card">
-          <h2 className="section-title">基本信息</h2>
+          <h2 className="section-title">旅行需求描述</h2>
           
           <div className="form-group">
             <label htmlFor="title">行程名称</label>
             <input
               type="text"
               id="title"
-              name="title"
-              value={formData.title}
-              onChange={handleInputChange}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
               placeholder="例如：东京5日游"
               className="input"
             />
           </div>
 
           <div className="form-group">
-            <label htmlFor="destination">目的地 *</label>
+            <label htmlFor="travelDescription">详细描述你的旅行需求 *</label>
             <div className="input-with-speech">
-              <input
-                type="text"
-                id="destination"
-                name="destination"
-                value={formData.destination}
-                onChange={handleInputChange}
-                placeholder="例如：日本东京"
-                className="input"
+              <textarea
+                id="travelDescription"
+                value={travelDescription}
+                onChange={(e) => setTravelDescription(e.target.value)}
+                placeholder="例如：我想去日本东京旅游5天，2个人，预算15000元，喜欢美食和购物。或者：计划下个月去上海玩3天，带孩子一起，想看迪士尼。"
+                className="textarea"
+                rows={4}
               />
               <button
                 onClick={handleSpeechClick}
-                className={`speech-btn ${listening ? 'listening' : ''}`}
-                title={listening ? '停止录音' : '语音输入'}
-                disabled={!SpeechRecognition.browserSupportsSpeechRecognition()}
+                className={`speech-button ${listening ? 'listening' : ''}`}
+                title={listening ? '点击停止录音' : '点击开始录音'}
+                disabled={!(('webkitSpeechRecognition' in window) || ('SpeechRecognition' in window))}
               >
-                🎤
+                {listening ? '🛑 停止录音' : '🎤 开始录音'}
               </button>
-            </div>
-            {listening && <span className="listening-indicator">正在聆听...</span>}
-            {transcript && <div className="transcript">识别结果: {transcript}</div>}
-          </div>
-
-          <div className="form-row">
-            <div className="form-group form-half">
-              <label htmlFor="startDate">开始日期 *</label>
-              <input
-                type="date"
-                id="startDate"
-                name="startDate"
-                value={formData.startDate}
-                onChange={handleInputChange}
-                className="input"
-              />
-            </div>
-            <div className="form-group form-half">
-              <label htmlFor="endDate">结束日期 *</label>
-              <input
-                type="date"
-                id="endDate"
-                name="endDate"
-                value={formData.endDate}
-                onChange={handleInputChange}
-                className="input"
-              />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group form-half">
-              <label htmlFor="budget">预算（元）</label>
-              <input
-                type="number"
-                id="budget"
-                name="budget"
-                value={formData.budget}
-                onChange={handleInputChange}
-                placeholder="例如：10000"
-                className="input"
-                min="0"
-                step="100"
-              />
-            </div>
-            <div className="form-group form-half">
-              <label htmlFor="peopleCount">人数</label>
-              <input
-                type="number"
-                id="peopleCount"
-                name="peopleCount"
-                value={formData.peopleCount}
-                onChange={handleInputChange}
-                className="input"
-                min="1"
-                max="20"
-              />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="preferences">旅行偏好（用逗号分隔）</label>
-            <input
-              type="text"
-              id="preferences"
-              name="preferences"
-              value={formData.preferences}
-              onChange={handleInputChange}
-              placeholder="例如：美食, 购物, 景点观光, 文化历史, 亲子, 动漫"
-              className="input"
-            />
+              </div>
+              {listening && (
+                <div className="listening-indicator">
+                  🔴 正在聆听...请清晰描述您的旅行需求
+                </div>
+              )}
+              
+              {/* 显示识别结果 */}
+              {transcript && (
+                <div className="transcript">
+                  <span className="transcript-label">识别结果: </span>
+                  {transcript}
+                </div>
+              )}
+            
+              {/* 显示错误信息 */}
+              {speechError && (
+                <div className="speech-error">⚠️ {speechError}</div>
+              )}
+              
+              {/* 浏览器支持提示 */}
+              {!(('webkitSpeechRecognition' in window) || ('SpeechRecognition' in window)) && (
+                <div className="speech-info">
+                  💡 提示：您的浏览器不支持语音识别功能，请直接在文本框中输入您的旅行需求。
+                </div>
+              )}
+              
+              {/* 使用说明 */}
+              <div className="speech-tips">
+                🎯 使用提示：
+                <br />• 点击"开始录音"按钮开始语音输入
+                <br />• 请在安静环境中，清晰地描述您的旅行需求
+                <br />• 描述示例："我想去日本东京旅游5天，2个人，预算15000元"
+                <br />• 完成描述后，可以点击"停止录音"按钮结束，或等待系统自动停止
+                <br />• 系统会自动将识别结果填入输入框
+              </div>
+          </div> {/* 闭合form-group */}
+          
+          <div className="instructionNote">
+            <p>提示：请尽可能详细地描述您的旅行需求，包括目的地、日期、人数、预算、偏好等信息。</p>
+            <p>系统将直接将您的描述交给AI处理，并为您生成包含住宿、午餐、晚餐等合理安排的行程。</p>
           </div>
 
           <div className="form-actions">

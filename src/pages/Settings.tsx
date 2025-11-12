@@ -5,17 +5,10 @@ import './Settings.css'
 
 interface ApiSettings {
   aliyunBailianApiKey?: string;
-  xunfeiApiKey?: string;
-  xunfeiAppId?: string;
-  mapApiKey?: string;
 }
 
 interface UserPreferences {
-  language: string;
-  currency: string;
-  theme: 'light' | 'dark' | 'auto';
-  notifications: boolean;
-  autoSave: boolean;
+  // 保持空接口，因为不再有用户可配置的偏好设置
 }
 
 const Settings = () => {
@@ -23,13 +16,12 @@ const Settings = () => {
   const navigate = useNavigate()
   
   const [apiSettings, setApiSettings] = useState<ApiSettings>({})
-  const [userPreferences, setUserPreferences] = useState<UserPreferences>({
-    language: 'zh-CN',
-    currency: 'CNY',
+  // 不再需要用户偏好设置状态，使用硬编码的默认值
+  const defaultPreferences = {
     theme: 'light',
     notifications: true,
     autoSave: true
-  })
+  }
   
   const [showPassword, setShowPassword] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -38,25 +30,27 @@ const Settings = () => {
     text: ''
   })
 
-  // 加载设置
+  // 加载设置和应用主题
   useEffect(() => {
     loadSettings()
-    applyTheme()
+    // 使用默认的浅色主题
+    applyDefaultTheme()
   }, [])
 
-  // 加载用户设置
+  // 加载设置
   const loadSettings = () => {
     try {
       // 从localStorage加载API设置
       const savedApiSettings = localStorage.getItem('apiSettings')
       if (savedApiSettings) {
-        setApiSettings(JSON.parse(savedApiSettings))
-      }
-      
-      // 从localStorage加载用户偏好设置
-      const savedPreferences = localStorage.getItem('userPreferences')
-      if (savedPreferences) {
-        setUserPreferences(JSON.parse(savedPreferences))
+        const parsedSettings = JSON.parse(savedApiSettings);
+        // 过滤掉科大讯飞相关配置
+        const filteredSettings = Object.fromEntries(
+          Object.entries(parsedSettings).filter(([key]) => 
+            !key.includes('xunfei')
+          )
+        );
+        setApiSettings(filteredSettings);
       }
     } catch (error) {
       console.error('加载设置失败:', error)
@@ -68,14 +62,8 @@ const Settings = () => {
   const saveSettings = async () => {
     setIsSaving(true)
     try {
-      // 保存API设置到localStorage
+      // 只保存API设置到localStorage
       localStorage.setItem('apiSettings', JSON.stringify(apiSettings))
-      
-      // 保存用户偏好设置到localStorage
-      localStorage.setItem('userPreferences', JSON.stringify(userPreferences))
-      
-      // 应用主题
-      applyTheme()
       
       showMessage('success', '设置已保存')
     } catch (error) {
@@ -86,18 +74,11 @@ const Settings = () => {
     }
   }
 
-  // 应用主题
-  const applyTheme = () => {
+  // 应用默认的浅色主题
+  const applyDefaultTheme = () => {
     const root = document.documentElement
-    
-    if (userPreferences.theme === 'dark' || 
-        (userPreferences.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-      root.classList.add('dark-theme')
-      root.classList.remove('light-theme')
-    } else {
-      root.classList.add('light-theme')
-      root.classList.remove('dark-theme')
-    }
+    root.classList.add('light-theme')
+    root.classList.remove('dark-theme')
   }
 
   // 显示消息
@@ -113,10 +94,7 @@ const Settings = () => {
     setApiSettings(prev => ({ ...prev, [key]: value }))
   }
 
-  // 处理用户偏好变更
-  const handlePreferenceChange = (key: keyof UserPreferences, value: any) => {
-    setUserPreferences(prev => ({ ...prev, [key]: value }))
-  }
+  // 移除用户偏好变更处理函数，因为不再需要
 
   // 处理退出登录
   const handleLogout = async () => {
@@ -137,13 +115,6 @@ const Settings = () => {
         localStorage.removeItem('apiSettings')
         localStorage.removeItem('userPreferences')
         setApiSettings({})
-        setUserPreferences({
-          language: 'zh-CN',
-          currency: 'CNY',
-          theme: 'light',
-          notifications: true,
-          autoSave: true
-        })
         showMessage('success', '所有设置已清除')
       } catch (error) {
         console.error('清除设置失败:', error)
@@ -157,10 +128,6 @@ const Settings = () => {
     switch (type) {
       case 'aliyun':
         return '请访问 阿里云百炼平台 (https://bailian.aliyun.com/) 创建应用并获取 API Key。'
-      case 'xunfei':
-        return '请访问 科大讯飞开放平台 (https://console.xfyun.cn/app/myapp) 创建应用并获取 API Key 和 App ID。'
-      case 'map':
-        return '请访问 高德地图开放平台 (https://console.amap.com/dev/key/app) 创建应用并获取 API Key。'
       default:
         return ''
     }
@@ -239,117 +206,10 @@ const Settings = () => {
               </div>
             </div>
 
-            <div className="api-section">
-              <h3 className="api-title">科大讯飞 API（用于语音识别）</h3>
-              <div className="form-group">
-                <label htmlFor="xunfeiApiKey">API Key</label>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  id="xunfeiApiKey"
-                  value={apiSettings.xunfeiApiKey || ''}
-                  onChange={(e) => handleApiSettingChange('xunfeiApiKey', e.target.value)}
-                  placeholder="请输入科大讯飞 API Key"
-                  className="input"
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="xunfeiAppId">App ID</label>
-                <input
-                  type="text"
-                  id="xunfeiAppId"
-                  value={apiSettings.xunfeiAppId || ''}
-                  onChange={(e) => handleApiSettingChange('xunfeiAppId', e.target.value)}
-                  placeholder="请输入科大讯飞 App ID"
-                  className="input"
-                />
-                <p className="api-instruction">{getApiKeyInstructions('xunfei')}</p>
-              </div>
-            </div>
 
-            <div className="api-section">
-              <h3 className="api-title">高德地图 API（用于地图服务）</h3>
-              <div className="form-group">
-                <label htmlFor="mapApiKey">API Key</label>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  id="mapApiKey"
-                  value={apiSettings.mapApiKey || ''}
-                  onChange={(e) => handleApiSettingChange('mapApiKey', e.target.value)}
-                  placeholder="请输入高德地图 API Key"
-                  className="input"
-                />
-                <p className="api-instruction">{getApiKeyInstructions('map')}</p>
-              </div>
-            </div>
           </div>
 
-          <div className="settings-card preferences card">
-            <h2 className="section-title">偏好设置</h2>
-            
-            <div className="form-group">
-              <label htmlFor="language">语言</label>
-              <select
-                id="language"
-                value={userPreferences.language}
-                onChange={(e) => handlePreferenceChange('language', e.target.value)}
-                className="input"
-              >
-                <option value="zh-CN">简体中文</option>
-                <option value="en-US">English (US)</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="currency">货币单位</label>
-              <select
-                id="currency"
-                value={userPreferences.currency}
-                onChange={(e) => handlePreferenceChange('currency', e.target.value)}
-                className="input"
-              >
-                <option value="CNY">人民币 (¥)</option>
-                <option value="USD">美元 ($)</option>
-                <option value="JPY">日元 (¥)</option>
-                <option value="EUR">欧元 (€)</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="theme">主题模式</label>
-              <select
-                id="theme"
-                value={userPreferences.theme}
-                onChange={(e) => handlePreferenceChange('theme', e.target.value)}
-                className="input"
-              >
-                <option value="light">浅色模式</option>
-                <option value="dark">深色模式</option>
-                <option value="auto">跟随系统</option>
-              </select>
-            </div>
-
-            <div className="form-group checkbox-group">
-              <input
-                type="checkbox"
-                id="notifications"
-                checked={userPreferences.notifications}
-                onChange={(e) => handlePreferenceChange('notifications', e.target.checked)}
-                className="checkbox"
-              />
-              <label htmlFor="notifications">启用通知提醒</label>
-            </div>
-
-            <div className="form-group checkbox-group">
-              <input
-                type="checkbox"
-                id="autoSave"
-                checked={userPreferences.autoSave}
-                onChange={(e) => handlePreferenceChange('autoSave', e.target.checked)}
-                className="checkbox"
-              />
-              <label htmlFor="autoSave">自动保存行程数据</label>
-            </div>
-          </div>
+          {/* 已移除所有偏好设置相关内容，系统默认使用浅色模式和自动保存功能 */}
 
           <div className="settings-card actions card">
             <h2 className="section-title">操作</h2>

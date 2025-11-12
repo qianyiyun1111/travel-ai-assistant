@@ -59,8 +59,6 @@ export interface Expense {
 // API配置类型
 export interface ApiConfig {
   openaiApiKey?: string;
-  xunfeiAppId?: string;
-  xunfeiApiKey?: string;
   amapKey?: string;
 }
 
@@ -74,4 +72,17 @@ export interface SpeechRecognitionResult {
 export interface ErrorResponse {
   code: string;
   message: string;
+}
+
+interface User {
+  id: string;
+  name?: string;
+  email: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+interface ApiKeys {
+  aliyunBailianApiKey?: string;
+  mapApiKey?: string;
 }
